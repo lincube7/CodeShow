@@ -55,8 +55,8 @@ Google Apps Script 的網頁應用程式在修改程式碼後，**單純按儲�
 
 | 檔案名稱 | 角色 | 說明 |
 |---|---|---|
-| [`Code.gs`](./Code.gs) | 後端控制層 (GAS) | 負責入口 `doGet()`、身分鑑權、快取、Sheets 欄位擴充 (含 Language 與 SourceCode)、圖片生命週期管理。 |
-| [`Index.html`](./Index.html) | 前端表現層 (SPA) | 內含 HTML、Vue 3、Prism.js、Pyodide/JSCPP 雙語言逐步執行器、變數表矩陣渲染器、anti-OCR 圖片檢視器、自由練習沙盒雙模系統。 |
+| [`Code.gs`](./Code.gs) | 後端控制層 (GAS) | 負責入口 `doGet()`、身分鑑權、快取、Sheets 欄位同步、Drive 圖片管理與 Godbolt/Wandbox C++ 編譯代理。 |
+| [`Index.html`](./Index.html) | 前端表現層 (SPA) | 內含 HTML、Vue 3、Prism.js、Pyodide/JSCPP/GCC 多語言逐步除錯器（含無窮迴圈保護）、Carbon 長行自適應轉圖與防 OCR 檢視器、自由練習沙盒。 |
 | [`Code.gs.v4_GCC`](./versions/Code.gs.v4_GCC) | 歷史版本存檔 (v4.0) | 第四版 C++ 完整 GCC (Godbolt API) 逐行除錯與 Carbon 渲染穩定版本後端存檔。 |
 | [`Index.html.v4_GCC`](./versions/Index.html.v4_GCC) | 歷史版本存檔 (v4.0) | 第四版 C++ 完整 GCC (Godbolt API) 逐行除錯與 Carbon 渲染穩定版本前端存檔。 |
 | [`Code.gs.v3_sandbox`](./versions/Code.gs.v3_sandbox) | 歷史版本存檔 (v3.0) | 第三版自由練習沙盒與即時監看式穩定版本後端存檔。 |
@@ -65,7 +65,8 @@ Google Apps Script 的網頁應用程式在修改程式碼後，**單純按儲�
 | [`Index.html.v2_debug`](./versions/Index.html.v2_debug) | 歷史版本存檔 (v2.0) | 第二版題庫逐行除錯前端存檔。 |
 | [`Code.gs.v1_image_only`](./versions/Code.gs.v1_image_only) | 歷史版本存檔 (v1.0) | 原始純圖片展示與管理後端（無原始碼欄位儲存）。 |
 | [`Index.html.v1_image_only`](./versions/Index.html.v1_image_only) | 歷史版本存檔 (v1.0) | 原始純圖片防複製預覽與 Carbon 轉圖前端。 |
-| [`README.md`](./README.md) | 說明文檔 | 系統架構、逐步除錯器技術細節、防 OCR 策略、部署指南。 |
+| [`LICENSE`](./LICENSE) | 開源授權條款 | MIT 授權條款全文。 |
+| [`README.md`](./README.md) | 說明文檔 | 系統架構、部署指南、逐行除錯器與 Carbon 轉圖技術細節。 |
 
 ---
 
@@ -83,7 +84,7 @@ flowchart TD
         end
 
         subgraph CoreFeatures ["核心互動功能"]
-            CarbonPreview["Carbon 風格程式碼預覽<br/>(Prism.js 高亮 / 120ms 防抖)"]
+            CarbonPreview["Carbon 風格程式碼預覽<br/>(自動撐寬/折行 · 智慧字級 · 120ms 防抖)"]
             AntiOCR["多維度反 OCR 光學辨識層<br/>(動態噪點 / 物理切線 / 色散 / Token 混淆)"]
             LazyH2C["html2canvas 動態懶載入<br/>(僅老師上傳時才載入 200KB 庫)"]
             Viewer["防複製展示彈窗<br/>(雙指捏合 / 滾輪縮放 50%~500% / 平移拖曳)"]
@@ -161,7 +162,7 @@ flowchart TD
   * 利用 `Session.getActiveUser().getEmail()` 取得訪客帳號，比對試算表擁有者 (Owner) 或 `ADDITIONAL_TEACHER_EMAILS` 授權清單。
   * 老師本人開啟自動進入「👨‍🏫 老師管理模式」，無須手動輸入任何帳號密碼。
 * **後端嚴格防護守衛 (`assertTeacher()`)**：
-  * 所有寫入操作（`addCourse`、`deleteCourse`、`saveProblem`、`updateProblemsOrder`、`deleteProblem`、`deleteChapter`）在進入後端邏輯的第一行均強制執行 `assertTeacher()`。
+  * 所有寫入操作（`addCourse`、`deleteCourse`、`saveProblem`、`updateProblemsOrder`、`deleteProblem`、`deleteChapter`、`toggleProblemVisibility`、`batchShowAllProblems`、`updateProblemInfo`、`renameProblemNo`）在進入後端邏輯的第一行均強制執行 `assertTeacher()`。
   * 即便學生端透過瀏覽器開發者工具 (DevTools) 嘗試直接調用 `google.script.run`，也會直接被 GAS 後端拋出例外攔截，安全性堅固。
 
 ---
@@ -176,7 +177,7 @@ flowchart TD
 * **即時搜尋關鍵字高亮**：輸入關鍵字時，題號與章節名稱自動亮黃色高亮標記匹配字串。
 * **卡片顯示密度自由切換**：提供「🔲 緊湊（一列 ≥5~6 題）」與「🔳 舒適」雙模式，自動保存偏好於 `localStorage`。緊湊模式卡片頂部採**兩列佈局**：題號 + ✏️ 佔第一行完整顯示，管理按鈕群靠左排列於第二行；底列縮小字體以單行呈現「檢視 / 複製代碼 / 日期」，整體高度增量極小。
 * **智能 WebP 極致壓縮與滑鼠懸停預載 (Hover Preload)**：
-  * **現代 WebP 格式輸出**：發布時前端自動以雙三次平滑縮放與 WebP 格式（品質 0.82、最適寬度 1200px）進行壓縮，相較原本 JPEG 體積再縮減 60%~70%，每題程式碼圖壓至僅 ~20-35KB，且字體依然銳利分明；瀏覽器不支援時自動無縫回退至 JPEG。
+  * **現代 WebP 格式輸出**：發布時前端以雙三次平滑縮放與 WebP 格式（品質 `0.88`、依撐寬／折行模式動態採用 `1350px`～`2400px` 最大寬度）進行壓縮，體積輕巧且字體銳利分明；瀏覽器不支援時自動無縫回退至 JPEG。
   * **滑鼠懸停預載**：學生或老師將滑鼠游標移至題目卡片時，立即透過 `@mouseenter="preloadProblemImage"` 提前在背景抓取圖片快取，徹底消弭 Google Drive 轉址延遲，點開彈窗瞬間秒開！
 * **輕量 Toast 通知**：採用非阻塞的 Toast 提示取代原生 `alert()`，提升老師連續上傳與排序的操作流暢度。
 
@@ -189,8 +190,7 @@ flowchart TD
   * **C++**：按需懶載入純前端 C++ 直譯器 **JSCPP**，藉由 AST 樹 `nextNode().sLine` 精準獲取執行游標，並內建 `int main()` 遺漏 `return 0;` 與未初始化 `NaN` 的安全容錯修正；**內建 `<algorithm>` / `<bits/stdc++.h>` 零行號偏移同列相容補丁**，原生支援極為常用的 `min`、`max`（支援 `int`、`double`、`float`、`char`），若學生僅宣告 `<bits/stdc++.h>` 而未額外寫 `<iostream>`，系統智慧優先同列映射為 `<iostream>` 並於命名空間後方注入 `min`/`max`，確保 `cin`/`cout` 與演算法函式雙向就位，徹底解決輕量直譯器報出 `cannot find library:algorithm` 或 `cin does not exist` 的相容性障礙。
   * **完全零伺服器開銷**：全於訪客瀏覽器本地記憶體運算，不耗損 Google Apps Script 執行時間額度。
 * **左欄嚴格防複製代碼行高亮與長行自動折行 (Word Wrap)**：
-  * **階梯式高對比色彩體系 (方案 B)**：未執行行採用清亮銀白（`text-slate-200`，對比度 12:1），開頁即一覽全貌告別暗灰；已執行過的行點亮為明亮雪白（`text-slate-100`，對比度 14.5:1）保留走廊點燈軌跡；當前執行行以 **藍紫色高亮與指針 ▶** 標示並自動捲動置中。
-  * **長程式碼自動折行**：頂部提供「`↩ 自動換行 / 不換行`」雙態按鈕（預設開啟自動折行），即使視窗縮小或程式碼邏輯很長（如多條件判斷式），也能自然折行完整呈現，免去橫向手動拉動捲軸；折行時行號指針置頂對齊、填空框流暢自適應排列。
+  * 採用高對比階梯式色彩體系（詳見第 10 節）搭配指針 `▶` 自動捲動置中，並在右側提供 4 檔無障礙字級控制器與 `↩ 自動換行 / 不換行` 雙態切換，折行時行號指針置頂對齊、填空框流暢自適應排列。
   * **全域禁用程式碼連字 (Disable Font Ligatures)**：設定 `font-variant-ligatures: none`，確保 `<=`, `>=`, `!=`, `==`, `->` 等運算子還原為各自獨立原始符號，避免字型合字將 `<=` 渲染為數學符號 `≤` 造成初學者混淆。
   * 全面套用 `user-select: none` 與停用右鍵，學生無法選取或複製程式碼純文字，維護「動手練習敲打鍵盤」教學宗旨。
 * **右欄即時動態變數表 (支援 2D 矩陣陣列與自動滾動)**：
@@ -247,7 +247,7 @@ flowchart TD
   * **支援 `Tab` 鍵 4 格縮排**：在填空框按 `Tab` 鍵自動插入 4 個空格，精確訓練 Python 縮排與語法結構；填妥所有空格後才可進入逐步除錯。
 * **🖍️ 「@@」易錯與關鍵語法清透琥珀金螢光劃線標記模式**：
   * 老師在上傳程式碼時，可於關鍵易錯語句前後加上「@@」（例如：`range(1, @@n-1@@)` 或 `ans += @@min(h[i-1], h[i+1])@@`）。
-  * **無邊框溫潤清透螢光**：採用溫潤清亮的琥珀亮金（`rgba(251, 191, 36, 0.38)`），透光度充足、不刺眼、完全不干擾文字彩色語法高亮之閱讀；採用 `inline-flex` + `align-items: center` 幾何居中彈性盒模型，徹底杜絕字型基線偏差與 html2canvas 轉圖位移，達成文字 100% 絕對垂直居中對稱包覆。
+  * **無邊框溫潤清透螢光**：預覽畫面以 `display: inline` 搭配溫潤清亮的琥珀金高亮呈現；輸出圖片時則先量測 `<mark>` 的 `getClientRects()` 幾何矩形（支援單行與折行多段矩形），再於 `finalCanvas` 上透過 Canvas 2D 原生 `roundRect` 依字級比例進行垂直基線補償疊加繪製，避免 `html2canvas` 的偏移問題並兼顧彩色語法可讀性。
   * **逐行除錯零衝突純化**：儲存於 Sheets 之原始碼完整保留「@@」標記供備課複製；當送入 Python/C++ 直譯器執行時，系統自動將「@@」剝除還原為乾淨代碼，除錯畫面左側同步以螢光高光呈現，保證 100% 正常編譯運行。
 * **🚨 獨立錯誤訊息診斷面板 (Error Diagnosis Panel)**：
   * 當學生填寫之程式碼發生語法錯誤或執行期例外時（例如 Python 括號未閉合、遺漏冒號、縮排錯誤、未定義變數；C++ 遺漏分號、未宣告型別等），系統徹底摒棄瀏覽器原生卡死的 `alert()` 彈窗。
@@ -283,13 +283,9 @@ flowchart TD
     - **題號修改**：自動全選文字，支援按鍵盤 `Enter` 快速確認，支援同課重號雙重嚴格阻擋。
     - **章節搬移**：提供下拉選單列出課程所有現存章節（點擊一鍵移動），並支援一鍵切換為「➕ 自訂新章節」輸入全新章節名稱。
   - **極速樂觀更新與雲端同步**：確認儲存後前端瞬間樂觀重組章節群組（`groupedChapters` 自動重新分組與排序），後端透過 `updateProblemInfo` 同步更新 Google Sheets 第 2 欄 (Chapter) 與第 3 欄 (ProblemNo)，並對 Google Drive 圖片檔案自動重命名為 `course_chapter_problemNo.ext`，無須重新上傳。
-* **🗑️ 刪除按鈕改為 SVG 垃圾桶圖示**：
-  * 原  刪除按鈕改為內嵌 SVG 垃圾桶（），語意清楚不易與「關閉視窗」混淆。
-  * hover 效果：整顆按鈕變紅底白圖（），危險操作視覺反饋明確。
-  * 外觀與 ◀ ▶ 按鈕一致（ 框線）。
-* **📅 日期固定靠右對齊**：
-  * 題目卡片底列日期以  固定於最右端，對齊上方刪除按鈕，不受「🙈 已隱藏」徽章有無影響。
-  * 「🙈 已隱藏」徽章位置自適應密度：緊湊模式顯示於題號行，舒適模式顯示於底列日期前。
+* **🗑️ SVG 垃圾桶刪除鈕與對齊排版**：
+  * 刪除按鈕改為內嵌 SVG 垃圾桶圖示（hover 時整顆變紅底白圖），語意清楚不易與「關閉視窗」混淆。
+  * 題目卡片底列日期固定靠右對齊（`ml-auto`），「🙈 已隱藏」徽章位置會依緊湊／舒適密度自動切換擺放位置。
 * **👨‍🏫 老師管理複製原始碼**：
   * 題目卡片為老師提供「📋 複製代碼」按鈕，支援 iframe 剪貼簿 fallback，方便老師快速取用修改。
 * **🪄 老師上傳彈窗「一鍵排版美化」**：
@@ -407,7 +403,7 @@ flowchart TD
 
 ---
 
-### 8. 🚀 C++ 雙編譯/逐行除錯雙模引擎架構與除錯覆盤 (v4.0)
+### 8. 🚀 C++ 雙編譯/逐行除錯雙模引擎架構與關鍵架構決策 (v4.0)
 
 為兼顧**「初學者零延遲即時教學」**與**「進階競賽/APCS 完整 STL 語法支援」**，系統於 v4.0 正式確立了 **C++ 雙引擎架構（Dual-Engine Architecture）**：
 
@@ -433,134 +429,39 @@ flowchart TD
 
 ---
 
-#### 2. 開發階段踩坑經驗與深度覆盤 (Critical Pitfalls & Solutions)
+#### 2. 關鍵技術決策與維護要點
 
-本階段在整合 GCC 遠端除錯與提升 JSCPP 穩定性時，歷經了多次深入除錯，特此完整記錄關鍵教訓：
-
-##### 踩坑 1：Wandbox 延遲長達 8~10 秒 vs. Godbolt 1~2 秒架構抉擇
-* **問題現象**：初期採用 Wandbox API 進行遠端編譯，但 Wandbox 需多輪輪詢才能取回結果，加上免費用戶頻寬限流，編譯一次常需 8~10 秒，課堂互動體驗停滯。
-* **解決方案**：果斷捨棄 Wandbox，全面遷移至 Godbolt (Compiler Explorer) API，單一 HTTP POST 請求同步執行編譯與運行，配合全球 CDN 節點快取，延遲驟降至 1~2 秒，達到流暢教學標準。
-
-##### 踩坑 2：輕量模式 (JSCPP) 注入 `min`/`max` 字串導致行號跳轉與變數洩漏
-* **問題現象**：先前為支援 `min`/`max`，在原始碼第 2 行注入字串補丁 `int min(int a, int b) { ... }`。當學生在 ZeroJudge g595 等題目除錯到第 15 行 `ans += min(...)` 按下一步時，游標竟然意外跳回第 2 行，變數表更莫名出現虛擬變數 `a` 與 `b`。
-* **根因分析**：解譯器將注入的實體 C++ 程式碼納入了 AST 與 Scope 遍歷，函式呼叫時自然跳入該行並將參數 `a`、`b` 推入變數清單。
-* **解決方案**：徹底拔除 `CPP_ALGORITHM_POLYFILL` 字串注入，改於 `setupJSCPPAlgorithms` 透過 JSCPP 底層 API `rt.regFunc(minFunc, "std", "min", ...)` 註冊為原生 JavaScript 函式，直接返回運算值，達成真正**零行號跳轉、零虛擬變數洩漏**。
-
-##### 踩坑 3：區域陣列未初始化引發 `overflow of NaN(int)` 崩潰 (ZeroJudge g595)
-* **問題現象**：在 `main` 函式宣告局部大陣列（如 `int h[105];`）但未設初值，JSCPP 會以 `NaN` 填塞陣列元素。當後續演算法執行 `ans += min(h[i-1], h[i+1])` 取到未賦值的邊界值時，JSCPP 核心直接拋出致命錯誤 `overflow of NaN(int)` 導致執行崩潰。
-* **解決方案**：實作 `autoInitCppArrays()` 正則掃描器，在代碼送入 JSCPP 解析前自動為無初值區域陣列補上 `= {0}`，消除解譯器溢位 Bug，同時在前端視覺化變數表中依然提供逼真的隨機未初始化殘留值模擬。
-
-##### 踩坑 4：完整 GCC 模式逐行除錯 Step 1 輸出全部洩漏 (Stdout Leakage)
-* **問題現象**：在題庫或沙盒以 GCC 模式逐行除錯時，第 0 步為空，但一按下一步（Step 1），整支程式執行完的所有輸出（例如 4 筆測資的全部閏年/平年答案）瞬間全數出現在右下角終端，無法隨單步執行逐步出現。
-* **根因分析**：Godbolt 是整段程式執行完畢後一次性回傳 `programOutput`，而前端解析器 `parseGccTraceSteps` 原本無條件將 `output: programOutput || ''` 塞入每一步驟中。
-* **解決方案**：在 C++ 探針頭檔中實作 `StdoutCapture` 攔截 `std::cout.rdbuf()`，每步 probe 結束時輸出累積快照 `"out": "..."`；前端 `parseGccTraceSteps` 依步讀取 `item.out`。未輸出前維持空字串，執行到 `cout` 才累積，題庫與沙盒兩處同步達成 100% 擬真逐步輸出。
-
-##### 踩坑 5：C++ 探針字元跳脫與 JS Template String 反引號衝突
-* **問題現象**：在 C++ 插樁標頭檔的 `escape_string` 中使用 `uc == '\n'` 或 `snprintf("\\u...")` 時，因整段 C++ 代碼置於 JavaScript 反引號範本字串（Template Literal）內，`\n` 被 JS 提前解析為真實換行，導致送往 GCC 編譯時噴出 `missing terminating ' character` 語法錯誤。
-* **解決方案**：探針內部字元比對一律採用整數 ASCII 碼（如 `(char)10`、`13`、`9`、`34`、`92`），並過濾 `< 32` 之非可見字元，徹底隔絕跨語言字串範本轉義干擾。
-
-##### 踩坑 6：除錯途中切換引擎引發邏輯衝突與按鈕 Hover 殘留
-* **問題現象**：除錯執行中切換模式會使前端已預錄的 steps 與變數表狀態機混亂；且以 `:disabled` 禁用按鈕後，滑鼠懸停時文字依然發亮，缺乏明確禁用反饋。
-* **解決方案**：
-  - 於題庫與沙盒加入嚴格執行期鎖定：`:disabled="currentStepIndex !== -1 || isAutoPlaying || executing || gccCompiling"`，只有按「🔄 重新開始」回到準備就緒狀態才允許切換。
-  - 樣式嚴格改採 `enabled:hover:text-slate-200 disabled:hover:text-slate-400 disabled:cursor-not-allowed disabled:opacity-40`，禁止時徹底不亮。
-
-##### 踩坑 7：題庫除錯「停止除錯 返回圖片」未重設狀態
-* **問題現象**：使用者在除錯中途按「停止除錯 返回圖片」，再按「逐行執行」進入時，仍停在上次離開的步驟，未重新開始。
-* **解決方案**：將退出動作統整為 `returnToImageMode`，連動觸發 `resetExecution(false)`，確保「停止除錯 返回圖片」、頂部「🖼️ 圖片模式」與右上角「✕ 關閉」皆徹底重設除錯狀態。
-
-
+* **Godbolt 主線 + Wandbox 備援**：捨棄預設 8～18 秒排隊延遲的 Wandbox 作為主力，改用 Godbolt 單次請求同步編譯執行（約 1～3 秒），同時保留 `proxyWandboxFallback_` 作為備援路徑。
+* **JSCPP 原生函式註冊 (`setupJSCPPAlgorithms`)**：透過 JSCPP `rt.regFunc` 直接於 `"std"` 註冊 `min` / `max`，避免字串注入函式實作導致除錯游標跳行或洩漏虛擬變數。
+* **區域陣列防 `NaN` 崩潰 (`autoInitCppArrays`)**：在送入 JSCPP 解析前為未初始化區域陣列安全補上 `= {0}`，同時保留前端變數表的未設初值隨機殘留值視覺模擬。
+* **GCC 逐行累積輸出 (`StdoutCapture`)**：C++ 探針攔截 `std::cout.rdbuf()` 並隨每步 probe 輸出累積快照 `"out"`，解決 Godbolt 整批輸出造成 Step 1 提前劇透的問題。
+* **探針跳脫防反引號轉義**：C++ 插樁標頭內部字元比對採用整數 ASCII 碼（如 `(char)10`、`34`、`92`），隔絕 JS Template Literal 提前解析 `\n` 引發的編譯錯誤。
+* **執行期鎖定與退出重置**：除錯進行中禁用引擎切換按鈕；題庫模式退出時透過 `returnToImageMode` 連動 `resetExecution(false)` 徹底重設狀態。
 
 ---
 
-### 9. 🎨 Carbon 程式碼卡片渲染、行號對齊與重點高亮踩坑終極覆盤 (v4.1)
+### 9. 🎨 Carbon 程式碼卡片渲染、長行雙模式處理與維護須知
 
-在開發老師端「發布新程式碼 (Carbon 圖片化)」功能時，為了實現「行號對齊」、「語法高亮」與「`@@重點代碼@@` 溫潤琥珀金底色塊」能在**即時預覽（Modal）**與**生成圖片（Google Drive 存檔）**中達到 100% 像素級一致，歷經了跨渲染引擎（WebKit / html2canvas / Canvas 2D）與前端框架（Vue 3 響應式虛擬 DOM）深層衝突的極限除錯。為避免日後維護重蹈覆轍，特此將 5 大核心巨坑與根本解法完整歸納存檔：
+#### 1. 長程式碼雙模式排版 ＆ 智慧字級自動調整
+為解決單行程式碼較長時在預覽卡片內出現捲軸、以及匯出圖片時右側文字被裁切／螢光色塊錯位的問題，系統於「發布新程式碼」預覽區提供以下完整機制：
 
-#### 踩坑 1：即時預覽行號消失與垂直線孤立（Prism line-numbers 與 CSS counter 衝突）
-* **問題現象**：在彈出的上傳 Modal 中，即時預覽卡片左側只有一條微弱的垂直線，行號數字（1, 2, 3...）完全空白消失。
-* **根因分析**：
-  1. 程式碼原先試圖用 JavaScript 手動向 `<pre>` 裡注入 `span.line-numbers-rows` 並給予 `span.textContent = 1, 2, 3...`。
-  2. 但透過 CDN 懶加載引入的 `prism-line-numbers.min.js`，在語法高亮完成後自動監聽 `complete` hook，掃描到帶有 `line-numbers` class 的 `<pre>` 時，會強制清空並重新建立空的 `<span></span>`（Prism 原生設計是依賴其專用 CSS 中的 `::before { content: counter(linenumber); }` 顯示計數）。
-  3. 與此同時，專案自定義 CSS 為了避免樣式衝突，寫了 `#carbon-target .line-numbers-rows > span::before { content: none !important; }`，直接將 Prism 的 counter 文字全數滅頂。
-  4. 兩者相撞：Prism 抹平了 JS 的 `textContent`，而 CSS 又隱藏了 `::before`，最終畫面僅剩容器的右側邊框垂直線，數字完全消失。
-* **根本解法**：
-  * **行號改由 Vue 3 模板原生響應式管理**：在 Vue 模板中直接宣告 `<span class="line-numbers-rows"><span v-for="n in previewLineCount" :key="n">{{ n }}</span></span>`，並建立計算屬性 `previewLineCount` 即時計算行數。
-  * 徹底拔除 `prism-line-numbers.min.js` 與 `prism-line-numbers.min.css` 的載入，拒絕第三方插件擅自搶佔操控 DOM。使用者打字與貼上代碼時，行號隨行數以 0 毫秒延遲原生渲染，徹底根絕覆蓋與時序問題。
+* **雙模式自由切換（存於 `localStorage`：`showcode_carbon_layout`）**：
+  * **`📏 自動撐寬`（預設）**：解除 `#carbon-target` 的 `max-w-full` 寬度限制改用 `inline-block min-w-[460px]`，並將 `#carbon-target pre` 覆寫為 `overflow: visible !important`，消除卡片內部橫向與縱向捲軸。外層容器採 `text-center` 搭配內層 `inline-block`，確保寬卡片在預覽區可正常從行首向右捲動；輸出時鎖定實測完整寬度並動態提高壓縮寬度上限（最高 `2400px`），讓長行與 `@@` 螢光重點 100% 完整保留。
+  * **`↩ 自動折行`**：固定最大寬度 `680px`（`max-w-[680px]`）並套用 `pre-wrap` / `word-break: break-word` / `overflow-wrap: anywhere`。透過純 DOM 節點逐行封裝（`splitElementByNewlinesToLines` ＋ `.carbon-code-line`）與 `ResizeObserver`（量測時暫時移除 `.ocr-text-warp` 消除 0.18° 旋轉偏差），即時同步左側行號 `<span>` 高度並於 `submitProblem()` 截圖時套用實測行高；跨行 `<mark>` 透過 `getClientRects()` 逐段精確繪製底色塊。
+* **智慧字級自動調整（存於 `localStorage`：`showcode_carbon_autoshrink`）**：
+  * 預覽列內建 **`[ 🔍 智慧字級 Xpx ]` / `[ 固定 12px ]`** 切換開關（預設開啟），依最長一行的視覺字寬（全形字元計為 2 欄）自動調整預覽字級：
+    * `<= 58` 欄：`12px`
+    * `59 ~ 72` 欄：`11px`
+    * `> 72` 欄：`10px`
+  * Canvas 2D 繪製 `@@` 重點色塊時同步按 `currentFontSize / 12` 比例補償垂直基線偏移（`hlOffsetY = 8.5 * (currentFontSize / 12)`）。
+* **全幅防 OCR 覆蓋與跨網域安全防護**：
+  * 擴充偽字符混淆網（24 列 × 64 字）並依卡片面積自動調整動態噪點與毛刺短微線數量，確保寬卡片與折行長卡片全區覆蓋。
+  * 透過 `safeGetStorage` / `safeSetStorage` 包裝偏好讀取，避免在 GAS 跨網域 `<iframe>` 或無痕視窗阻斷 `localStorage` 時觸發 `SecurityError` 影響 Vue 掛載。
 
-#### 踩坑 2：Vue 虛擬 DOM Patch 衝刷導致生成圖片底色完全消失（Virtual DOM vs. Imperative DOM）
-* **問題現象**：在即時預覽中明明能看到溫潤琥珀金底色塊，但一點擊「轉成圖片並發布 🚀」，生成的圖片上行號健全，但重點程式的底色塊全部憑空消失。
-* **根因分析**：
-  1. 在原始 Vue 模板中，程式碼容器寫為 `<code ref="previewCode">{{ form.code || '// 尚未輸入程式碼' }}</code>`，綁定了 mustache 表達式。
-  2. 當使用者點擊「轉成圖片並發布」時，觸發了 `uploading.value = true`，使 Vue 組件狀態改變。
-  3. Vue 排程執行 Virtual DOM Patch。Vue 比對發現實際 DOM（剛被 Prism 與 `<mark>` 替換過）與模板宣告的純文字不符，**瞬間將整個 `<code>` 強制重刷還原成純文字 `form.code`**！
-  4. 緊接著 `submitProblem()` 執行 `querySelectorAll('.code-hl-token')` 時，抓到的是**空陣列 `[]`**！Canvas 2D 因而沒有繪製任何底色塊，導致成品圖底色全無。
-* **根本解法**：
-  * 清空 `<code ref="previewCode"></code>` 內部的 mustache 標籤，改為完全由 `updateHighlight()` 命令式注入高亮 HTML，消除 Vue Virtual DOM 衝刷干擾。
-  * 在 `submitProblem()` 開頭加入 `await nextTick(); updateHighlight(); await nextTick();`，確保在座標測量與 html2canvas 克隆前，`<mark class="code-hl-token">` 在 DOM 中 100% 存在。
-
-#### 踩坑 3：Prism 全域假物件引發短路、白字與殘留菱形問號 (`highlightElement is not a function`)
-* **問題現象**：即時預覽有行號，但程式碼全變成白字沒有語法高亮，且 `@@` 變成了菱形問號鑽石符號（`\uFFFD` ），點擊發布時跳出 alert 報錯：`產生圖片失敗: Prism.highlightElement is not a function`。
-* **根因分析**：
-  1. 頁面頂部寫了 `<script>window.Prism = window.Prism || {}; window.Prism.manual = true;</script>`。
-  2. 在懶載入函式 `ensurePrismLoaded()` 中寫了 `if (prismLoaded || window.Prism) { return Promise.resolve(); }`。
-  3. 因為 `window.Prism` 被預先初始化為 `{ manual: true }`，邏輯誤判為「Prism 已載入」，直接跳過加載 CDN 腳本！
-  4. 真實的 `prism.min.js` 根本沒被下載。高亮邏輯在第一步把 `@@` 換成佔位符 `\uFFFD` 後，調用 `Prism.highlightElement()` 噴出 `is not a function` 異常而中斷，沒能執行第二步換回 `<mark>`，使佔位符殘留畫面且發布中斷。
-* **根本解法**：
-  * 移除頂部全域假物件 `window.Prism = { manual: true }`。
-  * 嚴格判斷 Prism 是否真就緒：`if (prismLoaded && window.Prism && typeof window.Prism.highlightElement === 'function')`。
-  * 在 `ensurePrismLoaded()` 內部載入 `prism.min.js` 完成後，再配置 `window.Prism.manual = true`。
-  * 在 `updateHighlight()` 開頭增加型別防護，Prism 未就緒時維持純文字，不提前替換佔位符。
-  * 在 `submitProblem()` 顯式加入 `await ensurePrismLoaded()`，保證轉圖前 Prism 模組絕對載入完畢。
-
-#### 踩坑 4：html2canvas 對 inline background 的 Y 軸偏移缺陷與 Canvas 2D 基線補償
-* **問題現象**：生成的圖片中，重點底色塊整體往上位移了約半個行高，文字沉在底色塊的邊緣。
-* **根因分析**：
-  1. `html2canvas` 1.4.1 在繪製 `display: inline` 元素的背景時，是以行盒（line-box）的頂部作為起點；但在繪製等寬字體（JetBrains Mono）文字時，是以基線（baseline）為錨點。
-  2. 在等寬字型中，行高（如 24px）大於字型大小（12px）時存在 `(lineHeight - fontSize) / 2` 的 half-leading。瀏覽器原生引擎會自動在文字周圍居中，但 html2canvas 的 CSS parser 忽略了這段落差，直接將背景貼頂繪製，形成約 8.5px 的垂直視覺向上偏移。
-  3. 若盲目將 mark 改為 `display: inline-block`，html2canvas 會因行內排版父層 baseline 錯位，導致背景變成巨大塊狀且向上漂移更加嚴重。
-* **根本解法**：
-  * 在真實 DOM 測量每個 `<mark>` 的精確相對邊界 `getClientRects()`。
-  * 測量前先暫時移除 `.ocr-text-warp`（消除 0.18deg 旋轉對水平外接矩形的幾何擴大）。
-  * 在 `html2canvas` 的 `onclone` 裡將 `<mark>` 的背景設為透明（消除 html2canvas 自帶的偏位背景）。
-  * 渲染完成後，建立獨立的 `finalCanvas`，先繪入底圖，再以 Canvas 2D 原生 `roundRect` 在 `y = (b.top + 8.5) * canvasScale` 處疊加 `rgba(251, 191, 36, 0.55)` 溫潤琥珀金圓角色塊，達成文字與背景的像素級完美包裹。
-
-#### 踩坑 5：克隆 DOM 替換為純 span 造成幾何排版縮回，底色向右遮蓋冒號 `:` 與等號 `=`
-* **問題現象**：生成的圖片中，底色塊位置（Y 軸）正確，但向右多延伸了一些，第 5 行遮蓋到了後方的冒號 `:`，第 11、12 行遮蓋到了後方的等號 `=`；而即時預覽完全正常。
-* **根因分析**：
-  1. 在真實預覽中，`.code-hl-token` 帶有 `padding: 2px 5px !important; margin: 0 1px;`，因此後續的冒號 `:` 與等號 `==` 會被向右推開 6px。
-  2. 但先前在 `onclone` 裡，為了去掉背景，寫了 `clonedDoc.createElement('span')` 並替換掉 `mark`。此白板 `<span>` 沒有任何 class，**失去了 5px 的右側 padding 與 1px 的 margin**！
-  3. 結果在克隆 DOM 裡，文字中的冒號 `:` 與等號 `==` 向左縮回了 6px；而 Canvas 2D 卻是以真實 DOM 原本推開的寬度繪製底色（且公式中還額外寫了 `w + 4` 膨脹值）。兩者疊加，底色塊直接撞上並蓋住了縮回來的冒號與等號。
-* **根本解法**：
-  * 在 `onclone` 中**嚴格禁止替換 DOM 節點**，改為保留 `<mark>` 原本的幾何排版（保留其 padding 與 margin），僅將背景透明化：
-    ```javascript
-    clonedDoc.querySelectorAll('.code-hl-token').forEach(mark => {
-      mark.style.setProperty('background', 'transparent', 'important');
-      mark.style.setProperty('background-color', 'transparent', 'important');
-      mark.style.setProperty('box-shadow', 'none', 'important');
-      mark.style.setProperty('border', 'none', 'important');
-    });
-    ```
-  * 繪製公式剔除人為膨脹值，1:1 精準映射：
-    ```javascript
-    const x = b.left * canvasScale;
-    const y = (b.top + 8.5) * canvasScale;
-    const w = b.width * canvasScale;
-    const h = b.height * canvasScale;
-    ```
-  * 冒號 `:` 與等號 `==` 恢復 2~3px 舒適間距，毫釐不差。
-
-#### 踩坑 6：連續行劃重點時底色塊垂直黏連重疊 (Tight Line-Height & Vertical Padding Collision)
-* **問題現象**：當在連續兩行以上使用 `@@重點語法@@` 劃線標記時（例如第 7 行 `if @@d<min_d@@:` 與第 8 行 `@@min_d,min_a,min_b=d,a,b@@`），上下兩行的琥珀金底色塊會產生 1~2px 的垂直黏連或重疊（幾何負間距 Gap: -4px），視覺上黏成一大塊，影響美觀與閱讀舒適度。
-* **根因分析**：
-  1. `<pre class="line-numbers text-xs">` 原始行高採用緊湊的 1rem (16px)。
-  2. 文字本身高度約 12px，加上 `.code-hl-token` 原本上下帶有 `padding: 2px`，單個標記的高度達 16~18px。
-  3. 當相鄰兩行皆有標記時，第 1 行色塊的 bottom 座標會超過第 2 行色塊的 top 座標，色塊邊界互相穿透。
-* **根本解法**：
-  * **行高現代化黃金比例**：將 `#carbon-target pre`、`#carbon-target .line-numbers-rows > span` 以及 Vue 模板行號 span 的 `line-height` 一律設定為 `1.7 !important;`（約 20.4px，符合 Carbon / VS Code 經典視覺標準）。
-  * **垂直 Padding 微調**：將 `.code-hl-token` 的上下內邊距由 `2px` 微調為 `1px`（`padding: 1px 5px !important;`），左右維持 5px 保持包裹豐滿感，垂直方向收斂 2px。
-  * **行號與克隆 DOM 嚴格同動**：在 `onclone` 裡為 `clonedPre.style.lineHeight = '1.7'` 與行號 `span.style.cssText` 同步加上 `line-height: 1.7;`，確保靜態文字與動態 Canvas 2D 底色塊完全不走位。
-  * **成果**：連續多行劃重點時，上下相鄰行底色塊之間自然保留 3~4px 寬鬆優雅的深色呼吸間隙，徹底告別黏連，排版質感大幅提升。
+#### 2. Carbon 渲染核心架構與維護須知
+* **Vue 響應式行號與原生 Prism 高亮隔離**：徹底停用 `prism-line-numbers` 插件（避免其 `complete` hook 清空行號並與 CSS `counter` 衝突），改由 Vue `v-for="n in previewLineCount"` 管理行號；`updateHighlight()` 採命令式 DOM 更新，且 `<code ref="previewCode"></code>` 內禁止寫入 Mustache 插值，避免 Vue Patch 衝刷高亮結構。
+* **`Prism.manual` 安全初始化**：絕不在頂部預先宣告空物件 `window.Prism = { manual: true }`，而是在 `ensurePrismLoaded()` 實際檢查 `prismLoaded && typeof window.Prism.highlightElement === 'function'`，於載入 `prism.min.js` 後才設定 `window.Prism.manual = true`。
+* **Canvas 2D 基線補償與 `onclone` 幾何保真**：因 `html2canvas` 1.4.1 對 `display: inline` 背景有垂直偏移，發布時固定於真實 DOM 預先移除 `.ocr-text-warp` 並量測 `.code-hl-token` 的 `getClientRects()`，在 `onclone` 中**保留 `<mark>` 本身與 `padding: 1px 5px` 幾何推開空間**（僅透明化背景），再以 Canvas 2D `roundRect` 疊加半透明琥珀金底色；同時維持 `line-height: 1.7 !important`，避免連續多行劃重點時色塊垂直黏連。
 
 ---
 
@@ -568,7 +469,7 @@ flowchart TD
 
 為解決電腦教室螢幕遠距閱讀吃力、弱視學生閱讀障礙與投影機展示需求，系統實作了專為程式教學設計的**階梯式高對比色彩**與**多檔無障礙字級調整控制器**：
 
-#### 1. 逐行除錯階梯式高對比色彩體系 (方案 B)
+#### 1. 逐行除錯階梯式高對比色彩體系
 * **設計理念與教學心智**：徹底摒棄傳統除錯器將未執行行降至暗灰（`text-slate-400`，對比度僅 5.6:1）導致閱碼疲勞的缺點，引進「走廊點燈」軌跡心智模型：
   * **未執行行 / 準備就緒**：提升為清亮銀白 **`text-slate-200`**（`#e2e8f0`，對比度 **12 : 1**），初進入除錯即清晰可辨，大幅降低閱讀門檻。
   * **已執行過的行**：點亮為明亮雪白 **`text-slate-100`**（`#f1f5f9`，對比度 **14.5 : 1**），步進時留下清晰的控制流程執行足跡。
@@ -595,7 +496,7 @@ flowchart TD
 
 ---
 
-### 多語言智能程式碼美化排版引擎 (Code Beautifier & Auto-Formatter)
+### 11. 🪄 多語言智能程式碼美化排版引擎 (Code Beautifier & Auto-Formatter)
 
 本系統整合專為程式教學打造的跨語言程式碼美化排版引擎，支援「上傳題庫」與「自由練習沙盒」兩大核心場景：
 

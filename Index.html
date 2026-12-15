@@ -49,6 +49,22 @@
       box-shadow: none !important;
       position: relative !important;
       line-height: 1.7 !important;
+      overflow: visible !important;
+    }
+    #carbon-target.carbon-mode-expand pre,
+    #carbon-target.carbon-mode-expand code {
+      white-space: pre !important;
+      overflow: visible !important;
+    }
+    #carbon-target.carbon-mode-wrap pre,
+    #carbon-target.carbon-mode-wrap code {
+      white-space: pre-wrap !important;
+      word-break: break-word !important;
+      overflow-wrap: anywhere !important;
+      overflow: visible !important;
+    }
+    #carbon-target .carbon-code-line {
+      display: block !important;
     }
     /* 行號容器樣式：由 JS textContent 顯示數字，不依賴 Prism CSS counter */
     #carbon-target .line-numbers-rows {
@@ -156,12 +172,14 @@
       color: #cbd5e1;
       display: flex;
       flex-direction: column;
-      justify-content: space-around;
+      justify-content: flex-start;
+      gap: 6px;
       padding: 0.5rem;
     }
     .ocr-ghost-row {
       white-space: nowrap;
       letter-spacing: 6px;
+      flex-shrink: 0;
     }
 
     /* 4. 穿透式重複浮水印 (DOM 結構，中文字 token 混入程式碼) */
@@ -1799,23 +1817,59 @@
 
           <!-- Carbon 預覽區塊 (將被 html2canvas 轉成圖片) -->
           <div>
-            <div class="flex items-center justify-between mb-1.5">
+            <div class="flex items-center justify-between mb-1.5 flex-wrap gap-2">
               <label class="block text-xs font-medium text-slate-400">
                 🎨 Carbon 圖片渲染即時預覽 (將以此視覺效果輸出為圖片)
               </label>
-              <button 
-                type="button" 
-                @click="refreshNoise" 
-                title="隨機變更動態噪點種子" 
-                class="text-[11px] text-indigo-400 hover:text-indigo-300 transition flex items-center gap-1">
-                <span>🎲 隨機變換干擾噪點</span>
-              </button>
+              <div class="flex items-center gap-2 flex-wrap">
+                <!-- 長行寬度模式切換膠囊 (方案 C - 做法 1) -->
+                <div class="flex items-center bg-slate-950 p-0.5 rounded-lg border border-slate-800 text-[11px]">
+                  <button
+                    type="button"
+                    @click="setCarbonLayoutMode('expand')"
+                    :class="carbonLayoutMode === 'expand' ? 'bg-indigo-600 text-white font-semibold shadow-sm' : 'text-slate-400 hover:text-slate-200'"
+                    class="px-2 py-0.5 rounded-md transition flex items-center gap-1"
+                    title="自動撐寬卡片以完整容納長行，不折行、不裁切">
+                    <span>📏 自動撐寬</span>
+                  </button>
+                  <button
+                    type="button"
+                    @click="setCarbonLayoutMode('wrap')"
+                    :class="carbonLayoutMode === 'wrap' ? 'bg-indigo-600 text-white font-semibold shadow-sm' : 'text-slate-400 hover:text-slate-200'"
+                    class="px-2 py-0.5 rounded-md transition flex items-center gap-1"
+                    title="維持固定寬度，超過寬度時自動折行並對齊行號">
+                    <span>↩ 自動折行</span>
+                  </button>
+                </div>
+
+                <!-- 智慧字級微調開關 (方案 C - 做法 2) -->
+                <button
+                  type="button"
+                  @click="toggleCarbonAutoShrink"
+                  :class="carbonAutoShrink ? (isCarbonFontShrunk ? 'bg-emerald-950/70 text-emerald-300 border-emerald-500/40' : 'bg-slate-800 text-slate-300 border-slate-700 hover:text-white') : 'bg-slate-900 text-slate-500 border-slate-800 hover:text-slate-300'"
+                  class="px-2 py-0.5 rounded-lg border text-[11px] transition flex items-center gap-1"
+                  :title="carbonAutoShrink ? '長行時自動微調縮小字級 (12px ➜ 11px ➜ 10px)，減少過寬或折行；點擊切換為固定 12px' : '目前已固定 12px；點擊開啟智慧字級微調'">
+                  <span>🔍</span>
+                  <span>{{ carbonAutoShrink ? ('智慧字級 ' + carbonFontSize + 'px') : '固定 12px' }}</span>
+                </button>
+
+                <button 
+                  type="button" 
+                  @click="refreshNoise" 
+                  title="隨機變更動態噪點種子" 
+                  class="text-[11px] text-indigo-400 hover:text-indigo-300 transition flex items-center gap-1">
+                  <span>🎲 隨機變換干擾噪點</span>
+                </button>
+              </div>
             </div>
             
-            <div class="overflow-x-auto p-2 bg-slate-950/60 rounded-xl border border-slate-800 flex justify-center">
+            <div class="overflow-x-auto p-2 bg-slate-950/60 rounded-xl border border-slate-800 text-center">
               <div 
                 id="carbon-target" 
-                class="p-7 rounded-2xl bg-gradient-to-br from-indigo-500 via-purple-600 to-pink-500 inline-block min-w-[420px] max-w-full">
+                :class="[
+                  'p-7 rounded-2xl bg-gradient-to-br from-indigo-500 via-purple-600 to-pink-500 text-left',
+                  carbonLayoutMode === 'wrap' ? 'carbon-mode-wrap w-full max-w-[680px] inline-block' : 'carbon-mode-expand inline-block min-w-[460px]'
+                ]">
                 
                 <!-- Carbon 卡片核心主體 -->
                 <div class="bg-[#1e1e2e] rounded-xl shadow-2xl overflow-hidden border border-white/10 font-code relative">
@@ -1864,7 +1918,7 @@
 
                     <!-- 真正的程式碼高亮主體 (層級 z-index: 10，強力防護下支援微扭曲 text-warp) -->
                     <div class="p-2 relative z-10" :class="form.ocrProtection === 'strong' ? 'ocr-text-warp' : ''">
-                      <pre class="line-numbers text-xs" :class="'language-' + form.language" style="position: relative; padding-left: 3.8em; line-height: 1.7;"><span class="line-numbers-rows" aria-hidden="true" style="position: absolute; top: 0; left: 0; width: 3em; border-right: 1px solid rgba(255, 255, 255, 0.15); pointer-events: none; user-select: none; padding-top: 1.25rem;"><span v-for="n in previewLineCount" :key="n" style="display: block; text-align: right; padding-right: 0.6em; color: rgba(255, 255, 255, 0.45); font-size: 100%; line-height: 1.7;">{{ n }}</span></span><code ref="previewCode" :class="['language-' + form.language, form.ocrProtection === 'strong' ? 'ocr-chromatic-strong' : (form.ocrProtection === 'standard' ? 'ocr-chromatic-standard' : '')]"></code></pre>
+                      <pre class="line-numbers" :class="'language-' + form.language" :style="{ fontSize: carbonFontSize + 'px', lineHeight: '1.7', position: 'relative', paddingLeft: '3.8em', overflow: 'visible' }"><span class="line-numbers-rows" aria-hidden="true" style="position: absolute; top: 0; left: 0; width: 3em; border-right: 1px solid rgba(255, 255, 255, 0.15); pointer-events: none; user-select: none; padding-top: 1.25rem;"><span v-for="n in previewLineCount" :key="n" :style="{ display: 'block', textAlign: 'right', paddingRight: '0.6em', color: 'rgba(255, 255, 255, 0.45)', fontSize: '100%', lineHeight: '1.7', height: carbonLineHeights[n - 1] ? (carbonLineHeights[n - 1] + 'px') : undefined }">{{ n }}</span></span><code ref="previewCode" :class="['language-' + form.language, form.ocrProtection === 'strong' ? 'ocr-chromatic-strong' : (form.ocrProtection === 'standard' ? 'ocr-chromatic-standard' : '')]"></code></pre>
                     </div>
 
                     <!-- 前置穿透式干擾柵線 (覆蓋在文字最上方 z-index: 20，物理切割字體筆畫) -->
@@ -3417,11 +3471,98 @@ print("Result:", calculate_sum(10))`
         const codeContainerRef = ref(null);
         const showOcrDetail = ref(false);
 
+        const safeGetStorage = (key, fallback = null) => {
+          try {
+            const v = localStorage.getItem(key);
+            return v !== null ? v : fallback;
+          } catch (_) {
+            return fallback;
+          }
+        };
+        const safeSetStorage = (key, val) => {
+          try { localStorage.setItem(key, String(val)); } catch (_) {}
+        };
+
+        // Carbon 圖片長行處理設定 (方案 C：自動撐寬/自動折行雙模切換 + 智慧字級微調)
+        const carbonLayoutMode = ref(safeGetStorage('showcode_carbon_layout', 'expand') === 'wrap' ? 'wrap' : 'expand');
+        const carbonAutoShrink = ref(safeGetStorage('showcode_carbon_autoshrink', 'true') !== 'false');
+        const carbonLineHeights = ref([]);
+
+        // 計算程式碼最長一行的視覺字寬 (全形字元計為 2 欄)
+        const carbonMaxLineCols = computed(() => {
+          const raw = form.value.code || '';
+          const clean = raw.includes('@@') ? raw.replace(/@@([\s\S]*?)@@/g, '$1') : raw;
+          let maxCols = 0;
+          for (const line of clean.split('\n')) {
+            let cols = 0;
+            for (let i = 0; i < line.length; i++) {
+              cols += line.charCodeAt(i) > 255 ? 2 : 1;
+            }
+            if (cols > maxCols) maxCols = cols;
+          }
+          return maxCols;
+        });
+
+        // 智慧字級計算 (長行自動微縮為 11px / 10px，兼顧清晰度與版面美觀)
+        const carbonFontSize = computed(() => {
+          if (!carbonAutoShrink.value) return 12;
+          const cols = carbonMaxLineCols.value;
+          if (cols <= 58) return 12;
+          if (cols <= 72) return 11;
+          return 10;
+        });
+        const isCarbonFontShrunk = computed(() => carbonAutoShrink.value && carbonFontSize.value < 12);
+
+        let carbonResizeObserver = null;
+        let observedPreviewEl = null;
+        const syncCarbonPreviewLayout = () => {
+          const runSync = () => {
+            if (previewCode.value) {
+              const targetEl = document.getElementById('carbon-target');
+              const warpEl = targetEl ? targetEl.querySelector('.ocr-text-warp') : null;
+              if (warpEl) warpEl.classList.remove('ocr-text-warp');
+              const lineEls = previewCode.value.querySelectorAll('.carbon-code-line');
+              const nextHeights = Array.from(lineEls).map(el => el.getBoundingClientRect().height);
+              if (warpEl) warpEl.classList.add('ocr-text-warp');
+              if (JSON.stringify(carbonLineHeights.value) !== JSON.stringify(nextHeights)) {
+                carbonLineHeights.value = nextHeights;
+              }
+            }
+            drawDynamicNoise();
+          };
+          nextTick(() => {
+            runSync();
+            if (typeof requestAnimationFrame === 'function') {
+              requestAnimationFrame(runSync);
+            }
+            if (previewCode.value && observedPreviewEl !== previewCode.value && typeof ResizeObserver === 'function') {
+              if (carbonResizeObserver) carbonResizeObserver.disconnect();
+              carbonResizeObserver = new ResizeObserver(() => {
+                runSync();
+              });
+              carbonResizeObserver.observe(previewCode.value);
+              observedPreviewEl = previewCode.value;
+            }
+          });
+        };
+
+        const setCarbonLayoutMode = (mode) => {
+          carbonLayoutMode.value = mode === 'wrap' ? 'wrap' : 'expand';
+          safeSetStorage('showcode_carbon_layout', carbonLayoutMode.value);
+          syncCarbonPreviewLayout();
+        };
+
+        const toggleCarbonAutoShrink = () => {
+          carbonAutoShrink.value = !carbonAutoShrink.value;
+          safeSetStorage('showcode_carbon_autoshrink', carbonAutoShrink.value);
+          syncCarbonPreviewLayout();
+        };
+
         // 卡片顯示密度 (緊密 compact / 舒適 comfortable)
-        const displayDensity = ref(localStorage.getItem('showcode_density') || 'compact');
+        const displayDensity = ref(safeGetStorage('showcode_density', 'compact'));
         const setDensity = (val) => {
           displayDensity.value = val;
-          try { localStorage.setItem('showcode_density', val); } catch (_) {}
+          safeSetStorage('showcode_density', val);
         };
         const gridDensityClass = computed(() => {
           return displayDensity.value === 'compact'
@@ -3450,9 +3591,9 @@ print("Result:", calculate_sum(10))`
         const generateGhostRows = () => {
           const charPool = ['·', ';', "'", ',', '_', '~', ':', '`', '|', 'x', 'o', '1', 'l', '0', 'O', 'I'];
           const rows = [];
-          for (let r = 0; r < 8; r++) {
+          for (let r = 0; r < 24; r++) {
             let row = '';
-            for (let c = 0; c < 28; c++) {
+            for (let c = 0; c < 64; c++) {
               row += charPool[Math.floor(Math.random() * charPool.length)] + ' ';
             }
             rows.push(row.trim());
@@ -3491,7 +3632,7 @@ print("Result:", calculate_sum(10))`
           }
 
           // 2. 隨機毛刺短微線 (物理切斷連通組件)
-          const numLines = Math.floor(w / 35);
+          const numLines = Math.max(12, Math.floor((w * h) / 7000));
           for (let i = 0; i < numLines; i++) {
             const x1 = Math.random() * w;
             const y1 = Math.random() * h;
@@ -3508,16 +3649,14 @@ print("Result:", calculate_sum(10))`
 
         const refreshNoise = () => {
           generateGhostRows();
-          nextTick(() => {
-            drawDynamicNoise();
-          });
+          syncCarbonPreviewLayout();
         };
 
         const setOcrProtection = (level) => {
           form.value.ocrProtection = level;
           nextTick(() => {
             updateHighlight();
-            drawDynamicNoise();
+            syncCarbonPreviewLayout();
           });
         };
 
@@ -7646,12 +7785,20 @@ def __run_with_trace(user_code_str, stdin_str):
         const openUploadModal = () => {
           ensureHtml2CanvasLoaded().catch(() => {});
           ensurePrismLoaded().then(() => {
-            nextTick(() => { updateHighlight(); refreshNoise(); });
+            nextTick(() => {
+              updateHighlight();
+              generateGhostRows();
+              syncCarbonPreviewLayout();
+            });
           }).catch(() => {});
           form.value.course = currentCourse.value || (courses.value[0] || '');
           form.value.ocrProtection = 'strong';
           setupChapterDefault();
           showUploadModal.value = true;
+          nextTick(() => {
+            updateHighlight();
+            syncCarbonPreviewLayout();
+          });
         };
 
         const onFormCourseChange = () => {
@@ -7671,27 +7818,93 @@ def __run_with_trace(user_code_str, stdin_str):
 
         const changeLang = (lang) => {
           form.value.language = lang;
-          updateHighlight();
           nextTick(() => {
-            drawDynamicNoise();
+            updateHighlight();
+            syncCarbonPreviewLayout();
           });
+        };
+
+        // 純 DOM 節點逐行封裝工具：依換行拆分高亮 DOM 並保留跨行標籤與高亮完整性（不使用任何 HTML 字串拼接）
+        const splitElementByNewlinesToLines = (containerEl) => {
+          if (!containerEl) return;
+          const doc = containerEl.ownerDocument || document;
+          const lines = [];
+          let currentLine = doc.createElement('span');
+          currentLine.className = 'carbon-code-line';
+          let activePairs = [];
+
+          const appendTextChunk = (text, ancestorTemplates) => {
+            let common = 0;
+            while (
+              common < activePairs.length &&
+              common < ancestorTemplates.length &&
+              activePairs[common].orig === ancestorTemplates[common]
+            ) {
+              common++;
+            }
+            activePairs.length = common;
+            let parent = common > 0 ? activePairs[common - 1].copy : currentLine;
+            for (let i = common; i < ancestorTemplates.length; i++) {
+              const tpl = ancestorTemplates[i];
+              const clone = tpl.cloneNode(false);
+              parent.appendChild(clone);
+              activePairs.push({ orig: tpl, copy: clone });
+              parent = clone;
+            }
+            parent.appendChild(doc.createTextNode(text));
+          };
+
+          const finishLine = () => {
+            if (!currentLine.hasChildNodes()) {
+              currentLine.appendChild(doc.createTextNode('\u200B'));
+            }
+            lines.push(currentLine);
+            currentLine = doc.createElement('span');
+            currentLine.className = 'carbon-code-line';
+            activePairs = [];
+          };
+
+          const walk = (node, ancestorTemplates) => {
+            if (node.nodeType === 3) {
+              const parts = (node.nodeValue || '').split(/\r?\n/);
+              for (let i = 0; i < parts.length; i++) {
+                if (parts[i].length > 0) {
+                  appendTextChunk(parts[i], ancestorTemplates);
+                }
+                if (i < parts.length - 1) {
+                  finishLine();
+                }
+              }
+            } else if (node.nodeType === 1) {
+              const nextAncestors = ancestorTemplates.concat(node);
+              const children = Array.from(node.childNodes);
+              for (let i = 0; i < children.length; i++) {
+                walk(children[i], nextAncestors);
+              }
+            }
+          };
+
+          const topChildren = Array.from(containerEl.childNodes);
+          for (let i = 0; i < topChildren.length; i++) {
+            walk(topChildren[i], []);
+          }
+          finishLine();
+
+          containerEl.textContent = '';
+          for (let i = 0; i < lines.length; i++) {
+            containerEl.appendChild(lines[i]);
+          }
         };
 
         const updateHighlight = () => {
           if (!previewCode.value) return;
           const rawCode = form.value.code || '// 尚未輸入程式碼';
           const hasMarks = rawCode.includes('@@');
-          if (!window.Prism || typeof window.Prism.highlightElement !== 'function') {
-            previewCode.value.textContent = rawCode;
-            return;
+          const safeRaw = hasMarks ? rawCode.replace(/@@([\s\S]*?)@@/g, '\uFFFD$1\uFFFD') : rawCode;
+          previewCode.value.textContent = safeRaw;
+          if (window.Prism && typeof window.Prism.highlightElement === 'function') {
+            Prism.highlightElement(previewCode.value);
           }
-          if (hasMarks) {
-            const markedCode = rawCode.replace(/@@([\s\S]*?)@@/g, '\uFFFD$1\uFFFD');
-            previewCode.value.textContent = markedCode;
-          } else {
-            previewCode.value.textContent = rawCode;
-          }
-          Prism.highlightElement(previewCode.value);
           // Prism 輸出後，把 \uFFFD...\uFFFD 換回 <mark>
           if (hasMarks && previewCode.value.innerHTML.includes('\uFFFD')) {
             previewCode.value.innerHTML = previewCode.value.innerHTML.replace(
@@ -7699,6 +7912,8 @@ def __run_with_trace(user_code_str, stdin_str):
               '<mark class="code-hl-token">$1</mark>'
             );
           }
+          // 依 DOM 節點逐行封裝，支援折行精準量測行高對齊行號
+          splitElementByNewlinesToLines(previewCode.value);
         };
 
         // 程式碼貼上防抖 (避免頻繁觸發 Prism 重繪與噪點重繪)
@@ -7708,7 +7923,10 @@ def __run_with_trace(user_code_str, stdin_str):
           codeInputTimer = setTimeout(() => {
             ensurePrismLoaded().then(() => {
               updateHighlight();
-              drawDynamicNoise();
+              syncCarbonPreviewLayout();
+            }).catch(() => {
+              updateHighlight();
+              syncCarbonPreviewLayout();
             });
           }, 120);
         };
@@ -7758,10 +7976,6 @@ def __run_with_trace(user_code_str, stdin_str):
             await ensureHtml2CanvasLoaded();
             await ensurePrismLoaded();
 
-            if (form.value.ocrProtection === 'strong') {
-              drawDynamicNoise();
-            }
-            await nextTick();
             updateHighlight();
             await nextTick();
 
@@ -7772,18 +7986,29 @@ def __run_with_trace(user_code_str, stdin_str):
             const targetEl = document.getElementById("carbon-target");
             await new Promise(r => requestAnimationFrame(r));
 
+            // 依最終卡片尺寸重繪動態噪點畫布，確保寬圖與長圖完整覆蓋
+            if (form.value.ocrProtection === 'strong') {
+              drawDynamicNoise();
+            }
+
             // ★★★ 最終極致方案：真實 DOM 精確測量 + Canvas 2D 繪製高亮 + 手動行號 ★★★
             const rawCode = form.value.code || '';
             const lineCount = rawCode.replace(/@@([\s\S]*?)@@/g, '$1').split('\n').length;
+            const currentFontSize = carbonFontSize.value;
+            const currentLayoutMode = carbonLayoutMode.value;
 
-            // 1. 若有 ocr-text-warp，測量前先暫時移除，避免微小旋轉/skew 影響水平矩形座標
+            // 1. 若有 ocr-text-warp，測量前先暫時移除，避免微小旋轉/skew 影響水平矩形座標與行高
             const warpEl = targetEl.querySelector('.ocr-text-warp');
             if (warpEl) warpEl.classList.remove('ocr-text-warp');
 
-            // 2. 獲取 targetEl 在螢幕上的真實邊界
+            // 2. 獲取 targetEl 在螢幕上的真實邊界（完整撐寬或折行後寬高）
             const targetRect = targetEl.getBoundingClientRect();
 
-            // 3. 獲取所有 mark 標記的精確相對位置 (支援單行與多行 getClientRects)
+            // 3. 測量各邏輯行在目前模式下的真實高度 (確保折行時行號精準對齊)
+            const liveLineHeights = Array.from(targetEl.querySelectorAll('.carbon-code-line'))
+              .map(el => el.getBoundingClientRect().height);
+
+            // 4. 獲取所有 mark 標記的精確相對位置 (支援單行與多行折行 getClientRects)
             const hlBoxes = [];
             targetEl.querySelectorAll('.code-hl-token').forEach(mark => {
               const rects = mark.getClientRects();
@@ -7800,18 +8025,34 @@ def __run_with_trace(user_code_str, stdin_str):
               }
             });
 
-            // 4. 測量完畢，立刻加回 ocr-text-warp
+            // 5. 測量完畢，立刻加回 ocr-text-warp
             if (warpEl) warpEl.classList.add('ocr-text-warp');
 
             const canvasScale = 2;
+            const captureWidth = Math.ceil(targetRect.width);
+            const captureHeight = Math.ceil(targetRect.height);
             const rawCanvas = await html2canvas(targetEl, {
               scale: canvasScale,
+              width: captureWidth,
+              height: captureHeight,
+              windowWidth: Math.max(window.innerWidth || 1280, captureWidth + 320),
               useCORS: true,
               backgroundColor: null,
               scrollX: 0,
               scrollY: 0,
               logging: false,
               onclone: (clonedDoc) => {
+                // --- 0. 解除預覽捲動外框寬度限制，鎖定為實測完整寬度 ---
+                clonedDoc.querySelectorAll('.overflow-x-auto').forEach(el => {
+                  el.scrollLeft = 0;
+                  el.style.overflow = 'visible';
+                });
+                const clonedTarget = clonedDoc.getElementById('carbon-target');
+                if (clonedTarget) {
+                  clonedTarget.style.width = targetRect.width + 'px';
+                  clonedTarget.style.maxWidth = 'none';
+                }
+
                 // --- 1. 移除 OCR 變形 ---
                 clonedDoc.querySelectorAll('.ocr-text-warp').forEach(el => {
                   el.classList.remove('ocr-text-warp');
@@ -7825,18 +8066,31 @@ def __run_with_trace(user_code_str, stdin_str):
                   mark.style.setProperty('border', 'none', 'important');
                 });
 
-                // --- 3. 解除 overflow:hidden 裁切（讓行號可見）---
-                const codeContainer = clonedDoc.querySelector('#carbon-target .relative.overflow-hidden');
-                if (codeContainer) {
-                  codeContainer.style.overflow = 'visible';
-                }
-
-                // --- 4. 確保行號可見 ---
+                // --- 3. 確保行號可見且同步字級、折行模式與實測行高 ---
                 const clonedPre = clonedDoc.querySelector('#carbon-target pre');
+                const clonedCode = clonedDoc.querySelector('#carbon-target code');
+                if (clonedCode) {
+                  if (currentLayoutMode === 'wrap') {
+                    clonedCode.style.setProperty('white-space', 'pre-wrap', 'important');
+                    clonedCode.style.setProperty('word-break', 'break-word', 'important');
+                    clonedCode.style.setProperty('overflow-wrap', 'anywhere', 'important');
+                  } else {
+                    clonedCode.style.setProperty('white-space', 'pre', 'important');
+                  }
+                }
                 if (clonedPre) {
                   clonedPre.style.position = 'relative';
                   clonedPre.style.paddingLeft = '3.8em';
+                  clonedPre.style.fontSize = currentFontSize + 'px';
                   clonedPre.style.lineHeight = '1.7';
+                  clonedPre.style.setProperty('overflow', 'visible', 'important');
+                  if (currentLayoutMode === 'wrap') {
+                    clonedPre.style.setProperty('white-space', 'pre-wrap', 'important');
+                    clonedPre.style.setProperty('word-break', 'break-word', 'important');
+                    clonedPre.style.setProperty('overflow-wrap', 'anywhere', 'important');
+                  } else {
+                    clonedPre.style.setProperty('white-space', 'pre', 'important');
+                  }
 
                   const oldRows = clonedPre.querySelector('.line-numbers-rows');
                   if (oldRows) oldRows.remove();
@@ -7851,9 +8105,12 @@ def __run_with_trace(user_code_str, stdin_str):
 
                   for (let i = 0; i < lineCount; i++) {
                     const span = clonedDoc.createElement('span');
+                    const hStyle = liveLineHeights[i]
+                      ? ('height:' + liveLineHeights[i] + 'px;')
+                      : '';
                     span.style.cssText =
                       'display:block;text-align:right;padding-right:0.6em;' +
-                      'color:rgba(255,255,255,0.45);line-height:1.7;';
+                      'color:rgba(255,255,255,0.45);line-height:1.7;' + hStyle;
                     span.textContent = String(i + 1);
                     rowsSpan.appendChild(span);
                   }
@@ -7870,10 +8127,11 @@ def __run_with_trace(user_code_str, stdin_str):
             fCtx.drawImage(rawCanvas, 0, 0);
 
             if (hlBoxes.length > 0) {
+              const hlOffsetY = 8.5 * (currentFontSize / 12);
               fCtx.fillStyle = 'rgba(251, 191, 36, 0.55)';
               hlBoxes.forEach(b => {
                 const x = b.left * canvasScale;
-                const y = (b.top + 8.5) * canvasScale;
+                const y = (b.top + hlOffsetY) * canvasScale;
                 const w = b.width * canvasScale;
                 const h = b.height * canvasScale;
                 const r = 3 * canvasScale;
@@ -7887,7 +8145,10 @@ def __run_with_trace(user_code_str, stdin_str):
               });
             }
 
-            const base64Data = compressCanvas(finalCanvas, 1350, 0.88);
+            const maxOutputWidth = currentLayoutMode === 'expand'
+              ? Math.min(2400, Math.max(1350, finalCanvas.width))
+              : 1350;
+            const base64Data = compressCanvas(finalCanvas, maxOutputWidth, 0.88);
 
             if (typeof google !== 'undefined' && google.script && google.script.run) {
               google.script.run
@@ -8360,6 +8621,14 @@ def __run_with_trace(user_code_str, stdin_str):
           codeContainerRef,
           ghostRows,
           showOcrDetail,
+          carbonLayoutMode,
+          carbonAutoShrink,
+          carbonLineHeights,
+          carbonMaxLineCols,
+          carbonFontSize,
+          isCarbonFontShrunk,
+          setCarbonLayoutMode,
+          toggleCarbonAutoShrink,
           setOcrProtection,
           refreshNoise,
           onCodeInput,
